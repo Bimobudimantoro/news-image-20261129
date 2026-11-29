@@ -7,6 +7,7 @@ leads, twelve illustrated cards, world map, UTC strip, twenty-five "also on
 Sunday" lines and a date check.
 """
 
+import math
 import os
 from PIL import Image, ImageDraw, ImageFont
 
@@ -17,11 +18,11 @@ INK = (20, 22, 27)
 SUB = (72, 77, 88)
 RULE = (196, 190, 176)
 RED = (183, 38, 38)
-FD = "/system/fonts"
+FD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
 
 def F(name, size):
-    return ImageFont.truetype(os.path.join(FD, name), max(5, int(size)))
+    return ImageFont.truetype(os.path.join(FD, name), max(5, int(round(size))))
 
 
 SERIF_B = "NotoSerif-Bold.ttf"
@@ -34,23 +35,20 @@ ROB_B = "Roboto-Bold.ttf"
 ROB_I = "Roboto-Italic.ttf"
 ROB_M = "Roboto-Medium.ttf"
 
-REGIONS = [
-    ("EUROPE", 13, (36, 87, 179)),
-    ("MIDDLE EAST", 6, (194, 98, 26)),
-    ("EAST ASIA", 2, (116, 66, 176)),
-    ("S. ASIA", 4, (27, 122, 110)),
-    ("SE ASIA", 3, (35, 130, 74)),
-    ("N. AMERICA", 4, (194, 52, 52)),
-    ("LATIN AM.", 3, (176, 58, 110)),
-    ("AFRICA", 2, (154, 106, 18)),
-    ("OCEANIA", 3, (22, 128, 143)),
-]
-RCOL = {r[0]: r[2] for r in REGIONS}
+REGION_ORDER = ["EUROPE", "MIDDLE EAST", "EAST ASIA", "S. ASIA", "SE ASIA",
+                "N. AMERICA", "LATIN AM.", "AFRICA", "OCEANIA"]
+RCOL = {
+    "EUROPE": (36, 87, 179), "MIDDLE EAST": (194, 98, 26),
+    "EAST ASIA": (116, 66, 176), "S. ASIA": (27, 122, 110),
+    "SE ASIA": (35, 130, 74), "N. AMERICA": (194, 52, 52),
+    "LATIN AM.": (176, 58, 110), "AFRICA": (154, 106, 18),
+    "OCEANIA": (22, 128, 143),
+}
 
 LEADS = [
     dict(region="EUROPE", field="SPAIN · SNAP ELECTION", scene="election",
          head="Spain votes in a snap election as the far right eyes power",
-         body="Some 38 million voters choose 350 Congress seats; 176 are needed for a majority. PM Pedro Sánchez called the vote after MPs rejected his housing-law changes. Polls put Feijóo's PP first and Vox third, with a PP–Vox pact possible.",
+         body="Some 38 million voters choose 350 Congress seats; 176 are needed for a majority. Sánchez called the vote after MPs rejected his housing law; polls put PP first and Vox third.",
          why="A first far-right entry into government since Franco would shake the EU's fourth economy.",
          src="El País · Reuters · BBC", stamp="TODAY"),
     dict(region="MIDDLE EAST", field="STRAIT OF HORMUZ", scene="hormuz",
@@ -118,29 +116,22 @@ CARDS = [
 
 ALSO = [
     ("Jess Wilson wins Victoria; Labor's fourth term ends", "OCEANIA", "ABC"),
-    ("UK net migration falls to lowest since 1997, excluding the pandemic", "EUROPE", "ONS · Reuters"),
-    ("Fourteen found dead on a migrant boat off the Canary Islands", "EUROPE", "Reuters"),
+    ("UK net migration falls to lowest since 1997", "EUROPE", "ONS"),
+    ("Fourteen found dead on a migrant boat off the Canaries", "EUROPE", "Reuters"),
     ("Google halts a Belgian AI data centre after a permit order", "EUROPE", "Guardian"),
-    ("Depardieu ordered to stand trial for rape and assault", "EUROPE", "AFP"),
-    ("Canada's top court largely upholds Quebec's secularism law", "N. AMERICA", "DW"),
-    ("Campaign to oust Trump's ambassador reaches Canada's Parliament", "N. AMERICA", "Guardian"),
+    ("Canada's top court upholds Quebec's secularism law", "N. AMERICA", "DW"),
     ("Norse Atlantic files for bankruptcy as fuel costs bite", "EUROPE", "DW"),
-    ("Serbia arrests the owner of Informer TV", "EUROPE", "DW"),
     ("Dutch customs seize 26 endangered turtles from luggage", "EUROPE", "DW"),
     ("Swiss tourist killed, British and Americans hurt by elephants", "AFRICA", "Guardian"),
     ("Costa Rica bars the UN rapporteur on Palestinian territories", "LATIN AM.", "Guardian"),
     ("EU budget summit deepens divisions among member states", "EUROPE", "DW"),
-    ("Gukesh and Sindarov draw game 4; title match level 2-2", "S. ASIA", "Guardian"),
-    ("Spain and Italy meet in the Davis Cup final", "EUROPE", "Sky · Olympics"),
+    ("Gukesh and Sindarov draw game 4; match level 2-2", "S. ASIA", "Guardian"),
     ("Brentford thrash Manchester United 4-0 at Old Trafford", "EUROPE", "BBC Sport"),
     ("Strobe Talbott, diplomat and journalist, dies", "N. AMERICA", "NPR"),
-    ("Fireworks from a Myanmar balloon fall into a festival crowd", "SE ASIA", "Al Jazeera"),
-    ("Pakistan building-collapse toll rises to 16 on the fifth day", "S. ASIA", "AP"),
-    ("Saudi-led coalition strikes Houthi targets across Yemen", "MIDDLE EAST", "Al Jazeera"),
+    ("Pakistan building-collapse toll rises to 16 on day five", "S. ASIA", "AP"),
     ("Sri Lankan asylum seeker dies after UK sent him to Eswatini", "S. ASIA", "Guardian"),
-    ("Iranian tennis player withdraws before facing an Israeli", "MIDDLE EAST", "Al Jazeera"),
-    ("Tribunal rejects Argentina's bid to halt Falklands oil drilling", "LATIN AM.", "AP"),
     ("Bondi Beach attack hero gets Australia's top bravery award", "OCEANIA", "BBC"),
+    ("Iranian tennis player withdraws before facing an Israeli", "MIDDLE EAST", "Al Jazeera"),
     ("Myanmar nationalists protest the ICJ's Rohingya genocide ruling", "SE ASIA", "Al Jazeera"),
 ]
 
@@ -165,36 +156,91 @@ TIMELINE = [
     ("11:00", "Swiss voting closes (noon CET)"),
     ("16:00", "Qatar Grand Prix starts"),
     ("19:00", "Spain's polls close (20:00 CET)"),
-    ("20:00", "First results due in Madrid"),
-    ("ALL DAY", "Taiwan, NZ finish counts"),
+    ("ALL DAY", "Taiwan, NZ finish their counts"),
 ]
 
 
-def wrap(d, text, f, maxw):
-    words, lines, line = text.split(), [], ""
-    for wd in words:
-        t = (line + " " + wd).strip()
-        if d.textlength(t, font=f) <= maxw or not line:
-            line = t
-        else:
+def gap_of(f):
+    """Word gap in pixels. Under ~3 px the rasteriser eats it and words touch."""
+    return max(2.4, f.getlength(" ") * 1.35)
+
+
+def wlen(d, ws, f, gap):
+    return sum(d.textlength(w, font=f) for w in ws) + gap * (len(ws) - 1)
+
+
+DROPPED = []
+
+
+def measure(d, text, f, maxw=None):
+    gap = gap_of(f)
+    ws = text.split()
+    if maxw:
+        while len(ws) > 1 and wlen(d, ws, f, gap) > maxw:
+            ws.pop()
+        if len(ws) < len(text.split()):
+            DROPPED.append(text)
+    return wlen(d, ws, f, gap), ws, gap
+
+
+def put(d, text, x, y, f, fill, anchor="la", maxw=None):
+    """One line drawn word by word, so no two words can ever touch."""
+    wd, ws, gap = measure(d, text, f, maxw)
+    if anchor[0] == "m":
+        x -= wd / 2.0
+    elif anchor[0] == "r":
+        x -= wd
+    for w in ws:
+        d.text((round(x), y), w, font=f, fill=fill)
+        x += d.textlength(w, font=f) + gap
+    return wd
+
+
+def block(d, text, x, y, f, fill, maxw, maxlines, lh, report=None):
+    gap = gap_of(f)
+    lines, line = [], []
+    for w in text.split():
+        trial = line + [w]
+        if line and wlen(d, trial, f, gap) > maxw:
             lines.append(line)
-            line = wd
+            line = [w]
+        else:
+            line = trial
     if line:
         lines.append(line)
-    return lines
-
-
-def block(d, text, x, y, f, fill, maxw, maxlines, lh):
-    lines = wrap(d, text, f, maxw)
     if len(lines) > maxlines:
+        if report is not None:
+            report.append(" ".join(text.split()[:3]))
         lines = lines[:maxlines]
-        last = lines[-1]
-        while d.textlength(last + "…", font=f) > maxw and len(last) > 4:
-            last = last[:-1]
-        lines[-1] = last.rstrip(" ,;:") + "…"
+        last = lines[-1][:]
+        while len(last) > 1 and wlen(d, last + ["…"], f, gap) > maxw:
+            last.pop()
+        last[-1] = last[-1].rstrip(" ,;:.") + "…"
+        lines[-1] = last
     for i, ln in enumerate(lines):
-        d.text((x, y + i * lh), ln, font=f, fill=fill)
+        cx = x
+        for w in ln:
+            d.text((round(cx), y + i * lh), w, font=f, fill=fill)
+            cx += d.textlength(w, font=f) + gap
     return y + len(lines) * lh
+
+
+def chip(d, label, x, y, f, bg, fg=(255, 255, 255), padx=4, pady=2):
+    w = measure(d, label, f)[0] + 2 * padx
+    h = f.size + 2 * pady
+    d.rectangle([x, y, x + w, y + h], fill=bg)
+    put(d, label, x + w / 2, y + pady + 1, f, fg, "ma")
+    return w, h
+
+
+def tally(d, num, x, y, f, col):
+    """Small numbered tag: 1-15 on the pictured stories, 16+ in the list."""
+    s = str(num)
+    w = d.textlength(s, font=f) + 6
+    h = f.size + 4
+    d.rectangle([x, y, x + w, y + h], fill=col)
+    d.text((round(x + w / 2), round(y + h / 2) + 1), s, font=f, fill=(255, 255, 255), anchor="mm")
+    return w, h
 
 
 def rule(d, box, col=INK, wd=1):
@@ -223,25 +269,20 @@ def scene(kind, w, h):
         q.line([(p[0] * u, p[1] * v) for p in pts], fill=fill, width=max(1, int(width * (h / 54.0))))
 
     if kind == "election":
-        for i, c in enumerate([(203, 224, 238), (216, 231, 241), (229, 238, 244)]):
-            rect(0, i * 33, 100, i * 33 + 34, c)
-        rect(0, 74, 100, 100, (126, 138, 120))
-        rect(8, 14, 9.4, 80, (92, 92, 98))
-        rect(9.4, 15, 24, 28, (198, 32, 44), INK)
-        rect(9.4, 21, 24, 24, (244, 196, 48))
-        rect(28, 42, 76, 80, (238, 231, 212), INK)
-        rect(28, 42, 76, 47, (206, 194, 170), INK)
-        for cx in (33, 42, 51, 60, 69):
-            rect(cx, 52, cx + 5, 74, (250, 246, 236), (166, 156, 138))
-        rect(28, 78, 76, 82, (210, 200, 180), INK)
-        rect(40, 35, 56, 42, (198, 32, 44))
-        q.text((48 * u, 38.5 * v), "VOTE", font=F(COND_B, 7), fill=(255, 255, 255), anchor="mm")
-        rect(80, 62, 96, 80, (32, 72, 150), INK)
-        rect(82, 64, 94, 68, (245, 242, 234))
-        rect(84, 56, 92, 64, (245, 242, 234), (120, 120, 120))
-        for cx in (32, 44, 56, 68):
-            ell(cx, 82, cx + 5, 94, (48, 52, 62))
-        ell(84, 10, 90, 16, (250, 214, 120))
+        # 350 Congress seats, 50 x 7, with the 176-seat line drawn in
+        rect(0, 0, 100, 100, (250, 247, 240))
+        cols, rows = 50, 7
+        gx = (w - 16.0) / cols
+        gy = (h - 20.0) / rows
+        for i in range(350):
+            cx = 8 + (i % cols) * gx
+            cy = 17 + (i // cols) * gy
+            shade = (200, 194, 181) if i < 176 else (224, 219, 208)
+            q.rectangle([cx, cy, cx + gx * 0.66, cy + gy * 0.62], fill=shade)
+        mx = 8 + (176 / 350.0) * (w - 16.0)
+        q.line([(mx, 13), (mx, h - 3)], fill=RED, width=2)
+        q.text((21, 3), "350 CONGRESS SEATS", font=F(COND_B, 9), fill=INK)
+        q.text((mx + 4, 3), "176 TO GOVERN", font=F(COND_B, 9), fill=RED)
 
     elif kind == "hormuz":
         rect(0, 0, 100, 46, (38, 46, 66))
@@ -266,23 +307,15 @@ def scene(kind, w, h):
             line([(81, 73), a], (200, 60, 50), 1)
 
     elif kind == "taiwan":
-        rect(0, 0, 100, 100, (214, 230, 240))
-        rect(0, 72, 100, 100, (150, 158, 146))
-        rect(6, 6, 7.4, 52, (90, 90, 96))
-        rect(7.4, 7, 28, 22, (198, 32, 44), INK)
-        rect(7.4, 7, 17, 15, (28, 52, 130))
-        ell(9.2, 9, 14.2, 14, (245, 245, 240))
-        rect(24, 28, 86, 74, (232, 224, 206), INK)
-        rect(24, 28, 86, 34, (146, 52, 48), INK)
-        for cx in (30, 42, 54, 66, 78):
-            rect(cx, 38, cx + 6, 72, (248, 244, 232), (176, 166, 148))
-        rect(50, 50, 62, 74, (96, 44, 40))
-        rect(0, 74, 100, 78, (182, 176, 158))
-        rect(74, 78, 90, 94, (34, 74, 152), INK)
-        rect(76, 80, 88, 84, (246, 243, 235))
-        rect(78, 70, 86, 78, (246, 243, 235), (120, 120, 120))
-        for cx in (28, 38, 48, 60):
-            ell(cx, 82, cx + 5, 94, (48, 52, 62))
+        rect(0, 0, 100, 100, (250, 247, 240))
+        rect(0, 92, 100, 100, (206, 201, 190))
+        q.text((21, 2), "22 CITY AND COUNTY POSTS", font=F(COND_B, 9), fill=INK)
+        bw = (w - 16.0) / 22.0
+        for i in range(22):
+            col = (26, 122, 74) if i < 10 else (58, 76, 104)
+            q.rectangle([8 + i * bw, 16, 8 + i * bw + bw * 0.7, 42], fill=col)
+        q.text((21, 46), "DPP 10", font=F(COND_B, 9), fill=(26, 122, 74))
+        q.text((8 + 10 * bw, 46), "OTHERS 12", font=F(COND_B, 9), fill=(58, 76, 104))
 
     elif kind == "myanmar":
         rect(0, 0, 100, 62, (226, 160, 92))
@@ -352,23 +385,16 @@ def scene(kind, w, h):
         rect(88, 16, 94, 20, (60, 62, 70))
 
     elif kind == "israel":
-        rect(0, 0, 100, 100, (206, 222, 236))
-        rect(0, 76, 100, 100, (166, 160, 146))
-        rect(14, 46, 86, 76, (238, 234, 220), INK)
-        poly([(10, 46), (50, 30), (90, 46)], (210, 204, 188), INK)
-        rect(20, 52, 80, 56, (226, 220, 204))
-        for cx in (26, 38, 50, 62, 74):
-            rect(cx, 58, cx + 5, 74, (250, 246, 236), (176, 166, 148))
-        rect(30, 78, 44, 88, (120, 96, 70), INK)
-        rect(58, 78, 72, 88, (120, 96, 70), INK)
-        line([(36, 78), (38, 70)], (60, 60, 60), 1)
-        line([(64, 78), (66, 70)], (60, 60, 60), 1)
-        rect(20, 20, 22, 52, (90, 90, 96))
-        rect(21, 21, 33, 30, (245, 245, 240), (60, 60, 66))
-        rect(21, 25, 33, 27, (40, 80, 160))
-        rect(76, 20, 78, 52, (90, 90, 96))
-        rect(76, 21, 88, 30, (245, 245, 240), (60, 60, 66))
-        rect(76, 25, 88, 27, (40, 80, 160))
+        rect(0, 0, 100, 100, (228, 232, 238))
+        rect(0, 74, 100, 100, (176, 178, 184))
+        for cx in (19, 81):
+            rect(cx - 11, 30, cx + 11, 66, (56, 60, 70))
+            ell(cx - 7, 9, cx + 7, 25, (56, 60, 70))
+            rect(cx - 9, 25, cx + 9, 46, (56, 60, 70))
+        rect(5, 55, 95, 65, (152, 114, 76), INK)
+        rect(9, 65, 91, 73, (118, 86, 56), INK)
+        rect(33, 47, 67, 56, (250, 246, 234), (120, 110, 92))
+        line([(39, 51), (61, 51)], (150, 152, 158), 1)
 
     elif kind == "bangladesh":
         rect(0, 0, 100, 64, (218, 214, 198))
@@ -392,10 +418,14 @@ def scene(kind, w, h):
         poly([(0, 52), (20, 18), (34, 40), (48, 12), (66, 44), (80, 24), (100, 50), (100, 62), (0, 62)], (248, 248, 246))
         poly([(0, 56), (18, 26), (30, 46), (44, 20), (60, 48), (78, 30), (100, 54), (100, 64), (0, 64)], (206, 210, 214))
         rect(0, 62, 100, 100, (98, 142, 78))
-        rect(60, 10, 61, 48, (90, 90, 96))
-        rect(61, 11, 76, 25, (200, 32, 44), INK)
-        rect(66, 14, 71, 22, (250, 250, 246))
-        rect(64, 17, 73, 19, (250, 250, 246))
+        for i in range(4):
+            bx = 38 + (i % 2) * 18
+            by = 62 + (i // 2) * 18
+            rect(bx, by, bx + 15, by + 17, (250, 250, 248), (70, 70, 76))
+            line([(bx + 3, by + 4), (bx + 12, by + 4)], (110, 110, 116), 1)
+            line([(bx + 3, by + 13), (bx + 9, by + 13)], (110, 110, 116), 1)
+            line([(bx + 5, by + 8), (bx + 9, by + 12)], (190, 40, 40), 1)
+            line([(bx + 9, by + 8), (bx + 5, by + 12)], (190, 40, 40), 1)
         rect(12, 66, 30, 86, (34, 88, 170), INK)
         rect(14, 68, 28, 72, (246, 243, 235))
         ell(78, 12, 84, 18, (250, 210, 90))
@@ -453,14 +483,13 @@ def scene(kind, w, h):
         rect(24, 44, 36, 48, (110, 86, 60))
         for cx in (26, 30, 34):
             rect(cx, 50, cx + 3, 58, (250, 246, 236), (170, 164, 150))
-        rect(46, 20, 47, 60, (90, 90, 96))
-        rect(47, 21, 62, 34, (28, 48, 120), INK)
-        for sx, sy in ((52, 25), (57, 29), (53, 31)):
-            ell(sx, sy, sx + 2, sy + 2, (210, 50, 50))
         for i in range(9):
             cx = 18 + i * 8
-            rect(cx, 78, cx + 6, 88, (180, 50, 50))
-            rect(cx, 70, cx + 6, 77, (36, 70, 150))
+            if i == 8:
+                rect(cx, 68, cx + 6, 88, None, (40, 42, 50), 2)
+            else:
+                rect(cx, 78, cx + 6, 88, (180, 50, 50))
+                rect(cx, 70, cx + 6, 77, (36, 70, 150))
         rect(12, 90, 88, 94, (80, 80, 86))
 
     elif kind == "china":
@@ -495,166 +524,166 @@ def scene(kind, w, h):
     return im
 
 
+MAST = "Sunday 29 November 2026"
+DEK = "Spain votes · Iran's Hormuz tanker claim · Taiwan's final count · 31 dead in Cairo · 30+ killed in Myanmar"
+DATE_TEXT = ("All 33 items were reported on Sunday 29 November 2026; the Taiwan and Victoria elections were "
+             "held on the 28th and only the 29th's count is shown. Labels: OFFICIAL (a body's own figure) · "
+             "CONFIRMED (two or more outlets) · REPORTED (one outlet) · CLAIM (one side's word) · TODAY. "
+             "Drawings are illustrations, not photographs; every line names its source.")
+
+
 def main():
     img = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(img)
+    trash = []
+
+    counts = {r: 0 for r in REGION_ORDER}
+    for s in LEADS + CARDS:
+        counts[s["region"]] += 1
+    for _, reg, _ in ALSO:
+        counts[reg] += 1
+    total = len(LEADS) + len(CARDS) + len(ALSO)
+    last_num = len(CARDS) + 3 + len(ALSO)
 
     # ---- top bar -------------------------------------------------------
-    d.text((M, 4), "THE WORLD IN ONE DAY", font=F(COND_B, 10), fill=RED)
-    d.text((W - M, 4), "40 STORIES · 9 REGIONS · 30 FIELDS · ALL FROM SUNDAY 29 NOVEMBER 2026",
-           font=F(COND_B, 8.6), fill=INK, anchor="ra")
+    put(d, "THE WORLD IN ONE DAY", M, 2, F(COND_B, 11), RED)
+    put(d, "SUNDAY 29 NOVEMBER 2026 · %d STORIES · %d REGIONS" % (total, len(REGION_ORDER)),
+        W - M, 4, F(COND_B, 9.4), INK, "ra")
 
     # ---- masthead ------------------------------------------------------
-    mf = F(SERIF_B, 52)
-    short = "Sunday 29 November 2026"
-    while d.textlength(short, font=mf) > W - 2 * M - 6:
+    mf = F(SERIF_B, 56)
+    while measure(d, MAST, mf)[0] > W - 2 * M - 12:
         mf = F(SERIF_B, mf.size - 1)
-    d.text((W // 2, 12), short, font=mf, fill=INK, anchor="ma")
-    dek = "Spain votes · Iran's Hormuz tanker claim · Taiwan's final count · 31 dead in Cairo · 30+ killed in Myanmar"
-    df = F(SERIF_I, 11.0)
-    d.text((W // 2, 78), dek, font=df, fill=SUB, anchor="ma")
-    d.rectangle([M, 96, W - M, 98], fill=INK)
-    d.rectangle([M, 100, W - M, 101], fill=INK)
+    put(d, MAST, W / 2, 16, mf, INK, "ma")
+    df = F(SERIF_I, 12.8)
+    while measure(d, DEK, df)[0] > W - 2 * M - 8 and df.size > 10:
+        df = F(SERIF_I, df.size - 0.5)
+    put(d, DEK, W / 2, 74, df, SUB, "ma")
+    d.rectangle([M, 91, W - M, 93], fill=INK)
+    d.rectangle([M, 95, W - M, 96], fill=INK)
 
     # ---- number strip --------------------------------------------------
-    y0, y1 = 106, 148
+    y0, y1 = 100, 152
     d.rectangle([M, y0, W - M, y1], fill=(244, 240, 230), outline=INK)
     n = len(STATS)
     cw = (W - 2 * M) / n
     for i, (big, lab) in enumerate(STATS):
         x = M + i * cw
         if i:
-            d.rectangle([x, y0, x + 1, y1], fill=INK)
-        d.text((x + 9, y0 + 3), big, font=F(COND_B, 22), fill=RED)
-        block(d, lab, x + 9, y0 + 27, F(ROB, 7.1), INK, cw - 14, 2, 8.0)
+            d.rectangle([round(x), y0, round(x) + 1, y1], fill=INK)
+        put(d, big, x + 8, y0 + 3, F(COND_B, 21), RED)
+        block(d, lab, x + 8, y0 + 28, F(ROB, 10), INK, cw - 12, 2, 11.4, trash)
 
     # ---- region chips --------------------------------------------------
-    y = 153
+    y = 158
+    cf = F(COND_B, 9.8)
+    chips = [(r + " %d" % counts[r], RCOL[r]) for r in REGION_ORDER]
+    while sum(measure(d, l, cf)[0] + 9 for l, _ in chips) + 5 * (len(chips) - 1) > W - 2 * M and cf.size > 8:
+        cf = F(COND_B, cf.size - 0.5)
     x = M
-    for name, cnt, col in REGIONS:
-        lab = "%s %d" % (name, cnt)
-        f = F(COND_B, 7.4)
-        wd = int(d.textlength(lab, font=f)) + 12
-        d.rectangle([x, y, x + wd, y + 14], fill=col)
-        d.text((x + wd / 2, y + 7), lab, font=f, fill=(255, 255, 255), anchor="mm")
-        x += wd + 5
-    d.text((W - M - 2, y + 7), "ALL 40 ITEMS REPORTED 29 NOV 2026", font=F(COND_B, 7.2), fill=RED, anchor="rm")
+    for lab, col in chips:
+        w, _ = chip(d, lab, x, y, cf, col, padx=4.5, pady=2)
+        x += w + 5
 
     # ---- leads ---------------------------------------------------------
-    top = 172
-    lh = 212
-    gut = 8
+    top, lh, gut = 178, 194, 8
     lw = (W - 2 * M - 2 * gut) / 3
     for i, s in enumerate(LEADS):
         x = M + i * (lw + gut)
-        if i:
-            d.rectangle([x - gut / 2 - 1, top, x - gut / 2 + 0.5, top + lh], fill=INK)
-        art = scene(s["scene"], int(lw), 66)
-        img.paste(art, (int(x), top))
-        rule(d, [int(x), top, int(x + lw - 1), top + 65])
         col = RCOL[s["region"]]
-        d.text((x + 6, top + 69), s["region"] + "  ·  " + s["field"], font=F(COND_B, 8.2), fill=col)
-        # stamp
-        f = F(COND_B, 6.4)
-        sw = int(d.textlength(s["stamp"], font=f)) + 8
-        d.rectangle([x + lw - sw - 3, top + 3, x + lw - 3, top + 13], fill=(255, 255, 255))
-        d.text((x + lw - sw / 2 - 3, top + 8), s["stamp"], font=f, fill=col, anchor="mm")
-        yy = block(d, s["head"], x + 6, top + 81, F(COND_B, 16.6), INK, lw - 12, 2, 17.6)
-        yy = block(d, s["body"], x + 6, yy + 3, F(ROB, 9.0), (40, 43, 50), lw - 12, 4, 10.8)
-        d.text((x + 6, yy + 6), "WHY IT MATTERS", font=F(COND_B, 7.2), fill=RED)
-        yy = block(d, s["why"], x + 6, yy + 15, F(ROB_I, 8.4), (62, 66, 76), lw - 12, 2, 9.6)
-        d.text((x + 6, top + lh - 10), s["src"], font=F(ROB, 6.6), fill=(120, 122, 130))
+        art = scene(s["scene"], int(lw), 60)
+        img.paste(art, (int(x), top))
+        rule(d, [int(x), top, int(x + lw - 1), top + 59])
+        tally(d, i + 1, x + 3, top + 3, F(COND_B, 9), col)
+        sw = measure(d, s["stamp"], F(COND_B, 9))[0] + 9
+        chip(d, s["stamp"], x + lw - 3 - sw, top + 3, F(COND_B, 9), (255, 255, 255), col)
+        put(d, s["region"] + " · " + s["field"], x + 4, 243, F(COND_B, 9.4), col, maxw=lw - 8)
+        yy = block(d, s["head"], x + 4, 256, F(COND_B, 16.4), INK, lw - 8, 2, 17.5, trash)
+        yy = block(d, s["body"], x + 4, yy + 1, F(ROB, 10.4), (40, 43, 50), lw - 8, 3, 11.8, trash)
+        put(d, "WHY IT MATTERS", x + 4, yy + 3, F(COND_B, 8.8), RED)
+        block(d, s["why"], x + 4, yy + 13, F(ROB_I, 9.6), (62, 66, 76), lw - 8, 2, 10.8, trash)
+        put(d, s["src"], x + 4, 364, F(ROB, 8.4), (120, 122, 130), maxw=lw - 8)
 
     # ---- cards ---------------------------------------------------------
-    cy = 386
-    ch = 118
-    gap = 4
+    cy, ch, gap = 376, 128, 4
     cw4 = (W - 2 * M - 3 * gap) / 4
     for idx, s in enumerate(CARDS):
         r, c = divmod(idx, 4)
         x = M + c * (cw4 + gap)
         y = cy + r * (ch + gap)
-        d.rectangle([x, y, x + cw4 - 1, y + ch - 1], fill=(252, 250, 244), outline=(150, 146, 136))
-        art = scene(s["scene"], int(cw4), 40)
-        img.paste(art, (int(x + 1), int(y + 1)))
         col = RCOL[s["region"]]
-        d.text((x + 5, y + 43), s["region"], font=F(COND_B, 7.0), fill=col)
-        d.text((x + cw4 - 5, y + 43), s["field"], font=F(COND_R, 6.4), fill=(104, 106, 114), anchor="ra")
-        f = F(COND_B, 6.1)
-        sw = int(d.textlength(s["stamp"], font=f)) + 6
-        d.rectangle([x + cw4 - sw - 3, y + 3, x + cw4 - 3, y + 11], fill=(255, 255, 255))
-        d.text((x + cw4 - sw / 2 - 3, y + 7), s["stamp"], font=f, fill=col, anchor="mm")
-        yy = block(d, s["head"], x + 5, y + 52, F(COND_B, 10.0), INK, cw4 - 10, 2, 10.4)
-        yy = block(d, s["body"], x + 5, yy + 2, F(ROB, 7.5), (54, 58, 66), cw4 - 10, 4, 8.0)
-        d.text((x + 5, y + 110), s["src"], font=F(ROB, 6.2), fill=(126, 128, 136))
+        d.rectangle([x, y, x + cw4 - 1, y + ch - 1], fill=(252, 250, 244), outline=(150, 146, 136))
+        art = scene(s["scene"], int(cw4) - 2, 30)
+        img.paste(art, (int(x) + 1, int(y) + 1))
+        tally(d, idx + 4, x + 3, y + 4, F(COND_B, 8.6), col)
+        sw = measure(d, s["stamp"], F(COND_B, 8.6))[0] + 9
+        chip(d, s["stamp"], x + cw4 - 4 - sw, y + 4, F(COND_B, 8.6), (255, 255, 255), col)
+        srf = F(ROB, 8.2)
+        srw = measure(d, s["src"], srf)[0]
+        put(d, s["src"], x + cw4 - 4, y + 32, srf, (104, 108, 116), "ra")
+        put(d, s["region"] + " · " + s["field"], x + 4, y + 32, F(COND_R, 8.8), col,
+            maxw=cw4 - 12 - srw)
+        yy = block(d, s["head"], x + 4, y + 42, F(COND_B, 15), INK, cw4 - 8, 2, 15.7, trash)
+        block(d, s["body"], x + 4, yy + 1, F(ROB, 11), (54, 58, 66), cw4 - 8, 4, 12.0, trash)
 
-    # ---- bottom: map + timeline + also ---------------------------------
-    by = 752
-    bh = 186
+    # ---- bottom: map, UTC strip, also list ------------------------------
+    by, bh = 772, 174
+    mw = 300
     d.rectangle([M, by, W - M, by + bh], fill=(250, 248, 242), outline=INK)
-    mapw = 244
-    d.rectangle([M + mapw, by, M + mapw + 1, by + bh], fill=INK)
-
-    # map
-    mp = draw_map(mapw - 10, 86)
-    img.paste(mp, (M + 5, by + 14))
-    d.text((M + 6, by + 2), "WHERE IT HAPPENED", font=F(COND_B, 8), fill=INK)
-    d.text((M + mapw - 5, by + 2), "RED DOTS = 15 PICTURED STORIES", font=F(ROB, 5.8), fill=(120, 122, 130), anchor="ra")
-    d.text((M + 6, by + 102), "THE DAY IN UTC", font=F(COND_B, 8), fill=INK)
-    ty = by + 114
+    d.rectangle([M + mw, by, M + mw + 1, by + bh], fill=INK)
+    put(d, "WHERE IT HAPPENED · NUMBERS 1–15", M + 5, by + 3, F(COND_B, 9), INK)
+    mp = draw_map(mw - 12, 88, PINS)
+    img.paste(mp, (M + 6, by + 14))
+    put(d, "THE DAY IN UTC", M + 5, by + 104, F(COND_B, 9), INK)
+    ty = by + 116
     for t, ev in TIMELINE:
-        d.text((M + 6, ty), t, font=F(COND_B, 6.7), fill=RED)
-        block(d, ev, M + 40, ty, F(ROB, 6.4), (54, 58, 66), mapw - 46, 1, 7.2)
-        ty += 11
+        put(d, t, M + 5, ty, F(COND_B, 9.2), RED)
+        block(d, ev, M + 44, ty, F(ROB, 9.2), (54, 58, 66), mw - 50, 1, 9.6, trash)
+        ty += 9.6
 
-    # also list
-    ax = M + mapw + 8
+    ax = M + mw + 8
     aw = W - M - ax - 4
-    d.text((ax, by + 2), "ALSO ON SUNDAY 29 NOVEMBER — 25 MORE DATED STORIES",
-           font=F(COND_B, 8), fill=INK)
-    d.text((ax + aw, by + 2), "numbers 16–40 · every item names its source",
-           font=F(ROB, 5.8), fill=(120, 122, 130), anchor="ra")
     cols = 3
-    cwid = (aw - (cols - 1) * 7) / cols
-    per = [9, 8, 8]
-    k = 0
-    for ci in range(cols):
-        x = ax + ci * (cwid + 7)
+    cwid = (aw - (cols - 1) * 8) / cols
+    per = 6
+    pitch = (bh - 22) / per
+    put(d, "ALSO ON SUNDAY 29 NOVEMBER — %d MORE DATED STORIES" % len(ALSO),
+        ax, by + 4, F(COND_B, 9), INK)
+    put(d, "numbers 16–%d · every line names its source" % last_num,
+        ax + aw, by + 5, F(ROB, 8.4), (120, 122, 130), "ra")
+    for k, (text, reg, src) in enumerate(ALSO):
+        ci, row = divmod(k, per)
+        x = ax + ci * (cwid + 8)
         if ci:
-            d.rectangle([x - 3.5, by + 14, x - 2.5, by + bh - 4], fill=INK)
-        y = by + 16
-        for _ in range(per[ci]):
-            if k >= len(ALSO):
-                break
-            text, reg, src = ALSO[k]
-            d.text((x, y + 1), str(k + 16), font=F(COND_B, 6.7), fill=RED)
-            d.text((x, y + 9), reg, font=F(COND_B, 5.4), fill=RCOL[reg])
-            body = text + " (" + src + ")"
-            block(d, body, x + 48, y, F(ROB, 7.2), (48, 52, 60), cwid - 49, 2, 7.9)
-            y += 18.2
-            k += 1
+            d.rectangle([x - 4, by + 14, x - 3, by + bh - 6], fill=INK)
+        yy = by + 16 + row * pitch
+        put(d, str(k + 16), x, yy, F(COND_B, 9.4), RCOL[reg])
+        block(d, text + " (" + src + ")", x + 16, yy, F(ROB, 10), (48, 52, 60),
+              cwid - 16, 2, 11.4, trash)
 
     # ---- date check ----------------------------------------------------
-    dy = 942
-    d.rectangle([M, dy, W - M, 1004], fill=(248, 244, 234), outline=INK)
-    d.rectangle([M, dy, M + 88, dy + 22], fill=RED)
-    d.text((M + 44, dy + 11), "DATE CHECK", font=F(COND_B, 9), fill=(255, 255, 255), anchor="mm")
-    d.text((M + 96, dy + 3), "Only Sunday 29 November 2026 is on this page.", font=F(ROB_B, 8.4), fill=INK)
-    txt = ("Every item was reported on 29 November 2026 in some time zone; each is an event of that day or that day's development in an earlier one. Taiwan's and Victoria's elections were held on 28 November: what is reported here is the 29th's final count, the new premier and the fallout. Nothing from an earlier day is presented as today's news.  VERIFIED: OFFICIAL a body's own count · CONFIRMED two or more outlets · REPORTED one outlet · CLAIM one side's word · TODAY scheduled for today. Drawings are illustrations, not photographs. Sources are named on every line.")
-    block(d, txt, M + 96, dy + 13, F(ROB, 8.2), (44, 48, 56), W - 2 * M - 102, 5, 9.6)
+    dy = 950
+    d.rectangle([M, dy, W - M, 992], fill=(248, 244, 234), outline=INK)
+    lw_, _ = chip(d, "DATE CHECK", M + 1, dy + 1, F(COND_B, 10), RED, padx=7, pady=4)
+    block(d, DATE_TEXT, M + lw_ + 8, dy + 3, F(ROB, 9.6), (44, 48, 56),
+          W - 2 * M - lw_ - 14, 2, 10.8, trash)
 
     # ---- footer --------------------------------------------------------
-    d.text((M, 1008), "THE WORLD IN ONE DAY · Sunday 29 November 2026 · 40 stories, 9 regions · drawn and set as one page",
-           font=F(ROB, 6.2), fill=(120, 122, 130))
-    d.text((W - M, 1008), "WORLD NEWS / ONE DAY / ONE PAGE", font=F(COND_B, 6.2), fill=RED, anchor="ra")
+    put(d, "THE WORLD IN ONE DAY · SUNDAY 29 NOVEMBER 2026 · %d STORIES, %d REGIONS · DRAWN AND SET AS ONE PAGE"
+        % (total, len(REGION_ORDER)), M, 998, F(ROB, 8), (120, 122, 130))
+    put(d, "WORLD NEWS / ONE DAY / ONE PAGE", W - M, 998, F(COND_B, 8), RED, "ra")
 
     out = os.path.join(os.environ.get("MAKEFUN_OUTPUT_DIR", "."), "entry.png")
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     img.save(out, "PNG", optimize=True, compress_level=9)
-    print("wrote", out, img.size)
+    print("wrote", out, img.size, total, "stories")
+    if trash:
+        print("TRUNCATED:", "; ".join(trash))
+    if DROPPED:
+        print("DROPPED:", "; ".join(DROPPED))
 
 
-def draw_map(w, h):
+def draw_map(w, h, pins):
     im = Image.new("RGB", (w, h), (246, 243, 234))
     q = ImageDraw.Draw(im)
     land = [
@@ -673,19 +702,43 @@ def draw_map(w, h):
         [(172, -34), (178, -38), (174, -42), (170, -38)],
     ]
 
+    pad = 10.0
+
     def proj(lon, lat):
-        return ((lon + 180.0) * w / 360.0, (90.0 - lat) * h / 180.0)
+        return (pad + (lon + 180.0) * (w - 2 * pad) / 360.0,
+                pad + (90.0 - lat) * (h - 2 * pad) / 180.0)
 
     for pts in land:
         q.polygon([proj(a, b) for a, b in pts], fill=(208, 203, 191), outline=(156, 151, 139))
 
-    for lon, lat in ((-60, 45), (-30, 60), (20, 50), (100, 40), (135, -25), (-70, -30)):
-        x, y = proj(lon, lat)
-        q.point((x, y), fill=(176, 171, 158))
-
-    for lon, lat, num in PINS:
-        x, y = proj(lon, lat)
-        q.ellipse([x - 3.4, y - 3.4, x + 3.4, y + 3.4], fill=RED, outline=(255, 255, 255))
+    nf = F(COND_B, 7.4)
+    r = 5.0
+    need = 2 * r + 1.0
+    placed = []
+    angles = 16
+    for lon, lat, num in pins:
+        px, py = proj(lon, lat)
+        spot = None
+        for rad in (0.0, 6.0, 12.0, 19.0, 27.0, 36.0, 46.0, 58.0):
+            for k in range(angles if rad else 1):
+                a = -math.pi / 2 + k * 2 * math.pi / angles
+                cx, cy = px + rad * math.cos(a), py + rad * math.sin(a)
+                if not (r + 1 <= cx <= w - r - 1 and r + 1 <= cy <= h - r - 1):
+                    continue
+                if all(math.hypot(cx - ox, cy - oy) >= need for ox, oy in placed):
+                    spot = (cx, cy)
+                    break
+            if spot:
+                break
+        if spot is None:
+            spot = (min(max(px, r + 1), w - r - 1), min(max(py, r + 1), h - r - 1))
+        cx, cy = spot
+        placed.append(spot)
+        q.ellipse([px - 1.6, py - 1.6, px + 1.6, py + 1.6], fill=(90, 24, 24))
+        if math.hypot(cx - px, cy - py) > 1.5:
+            q.line([(px, py), (cx, cy)], fill=(120, 30, 30))
+        q.ellipse([cx - r, cy - r, cx + r, cy + r], fill=RED, outline=(255, 255, 255))
+        q.text((cx, cy + 0.5), str(num), font=nf, fill=(255, 255, 255), anchor="mm")
     return im
 
 
