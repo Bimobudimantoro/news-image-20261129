@@ -11,7 +11,10 @@ import math
 import os
 from PIL import Image, ImageDraw, ImageFont
 
+import coast
+
 W = H = 1024
+S = 2                       # draw at 2048, downsample once: spaces and hairlines survive
 M = 12
 PAPER = (250, 247, 239)
 INK = (20, 22, 27)
@@ -22,7 +25,39 @@ FD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 
 
 def F(name, size):
-    return ImageFont.truetype(os.path.join(FD, name), max(5, int(round(size))))
+    """A font at page points; the canvas is S times larger, so the file too."""
+    return ImageFont.truetype(os.path.join(FD, name), max(5, int(round(size * S))))
+
+
+class Pen:
+    """ImageDraw in page coordinates over an S-times larger canvas."""
+
+    def __init__(self, im):
+        self.d = ImageDraw.Draw(im)
+
+    def text(self, xy, text, font=None, fill=None, anchor=None):
+        self.d.text((xy[0] * S, xy[1] * S), text, font=font, fill=fill, anchor=anchor)
+
+    def textlength(self, text, font=None):
+        return self.d.textlength(text, font=font) / S
+
+    def fontsize(self, font):
+        return font.size / S
+
+    def rectangle(self, box, fill=None, outline=None, width=1):
+        self.d.rectangle([box[0] * S, box[1] * S, box[2] * S, box[3] * S], fill=fill,
+                         outline=outline, width=max(1, int(round(width * S))))
+
+    def polygon(self, pts, fill=None, outline=None):
+        self.d.polygon([(p[0] * S, p[1] * S) for p in pts], fill=fill, outline=outline)
+
+    def ellipse(self, box, fill=None, outline=None, width=1):
+        self.d.ellipse([box[0] * S, box[1] * S, box[2] * S, box[3] * S], fill=fill,
+                       outline=outline, width=max(1, int(round(width * S))))
+
+    def line(self, pts, fill=None, width=1):
+        self.d.line([(p[0] * S, p[1] * S) for p in pts], fill=fill,
+                    width=max(1, int(round(width * S))))
 
 
 SERIF_B = "NotoSerif-Bold.ttf"
@@ -161,8 +196,8 @@ TIMELINE = [
 
 
 def gap_of(f):
-    """Word gap in pixels. Under ~3 px the rasteriser eats it and words touch."""
-    return max(2.4, f.getlength(" ") * 1.35)
+    """Word gap in page pixels, measured the way the line will be drawn."""
+    return max(2.4, f.getlength(" ") / S * 1.15)
 
 
 def wlen(d, ws, f, gap):
@@ -184,15 +219,13 @@ def measure(d, text, f, maxw=None):
 
 
 def put(d, text, x, y, f, fill, anchor="la", maxw=None):
-    """One line drawn word by word, so no two words can ever touch."""
+    """One line, drawn as one string, so the rasteriser keeps its own spaces."""
     wd, ws, gap = measure(d, text, f, maxw)
     if anchor[0] == "m":
         x -= wd / 2.0
     elif anchor[0] == "r":
         x -= wd
-    for w in ws:
-        d.text((round(x), y), w, font=f, fill=fill)
-        x += d.textlength(w, font=f) + gap
+    d.text((round(x), y), " ".join(ws), font=f, fill=fill)
     return wd
 
 
@@ -218,16 +251,13 @@ def block(d, text, x, y, f, fill, maxw, maxlines, lh, report=None):
         last[-1] = last[-1].rstrip(" ,;:.") + "…"
         lines[-1] = last
     for i, ln in enumerate(lines):
-        cx = x
-        for w in ln:
-            d.text((round(cx), y + i * lh), w, font=f, fill=fill)
-            cx += d.textlength(w, font=f) + gap
+        d.text((round(x), round(y + i * lh)), " ".join(ln), font=f, fill=fill)
     return y + len(lines) * lh
 
 
 def chip(d, label, x, y, f, bg, fg=(255, 255, 255), padx=4, pady=2):
     w = measure(d, label, f)[0] + 2 * padx
-    h = f.size + 2 * pady
+    h = d.fontsize(f) + 2 * pady
     d.rectangle([x, y, x + w, y + h], fill=bg)
     put(d, label, x + w / 2, y + pady + 1, f, fg, "ma")
     return w, h
@@ -237,7 +267,7 @@ def tally(d, num, x, y, f, col):
     """Small numbered tag: 1-15 on the pictured stories, 16+ in the list."""
     s = str(num)
     w = d.textlength(s, font=f) + 6
-    h = f.size + 4
+    h = d.fontsize(f) + 4
     d.rectangle([x, y, x + w, y + h], fill=col)
     d.text((round(x + w / 2), round(y + h / 2) + 1), s, font=f, fill=(255, 255, 255), anchor="mm")
     return w, h
@@ -252,8 +282,8 @@ def tint(col, k):
 
 
 def scene(kind, w, h):
-    im = Image.new("RGB", (w, h), (236, 232, 220))
-    q = ImageDraw.Draw(im)
+    im = Image.new("RGB", (w * S, h * S), (236, 232, 220))
+    q = Pen(im)
     u, v = w / 100.0, h / 100.0
 
     def rect(a, b, c, e, fill, outline=None, width=1):
@@ -317,210 +347,168 @@ def scene(kind, w, h):
         q.text((21, 46), "DPP 10", font=F(COND_B, 9), fill=(26, 122, 74))
         q.text((8 + 10 * bw, 46), "OTHERS 12", font=F(COND_B, 9), fill=(58, 76, 104))
 
-    elif kind == "myanmar":
-        rect(0, 0, 100, 62, (226, 160, 92))
-        rect(0, 62, 100, 100, (120, 96, 64))
-        poly([(10, 78), (22, 78), (22, 52), (16, 36), (10, 52)], (206, 168, 76), (120, 90, 40))
-        rect(13, 48, 19, 78, (188, 148, 64))
-        ell(14, 28, 18, 36, (222, 188, 100))
-        poly([(40, 80), (58, 80), (58, 50), (49, 38), (40, 50)], (198, 160, 72), (118, 88, 38))
-        ell(46, 30, 52, 38, (220, 186, 98))
-        rect(70, 40, 96, 82, (144, 120, 88), (90, 74, 54))
-        rect(76, 48, 90, 60, (60, 50, 40))
-        ell(42, 10, 56, 30, (86, 82, 78))
-        ell(48, 2, 70, 24, (110, 104, 98))
-        ell(34, 6, 46, 20, (96, 92, 88))
-        poly([(64, 8), (78, 12), (88, 12), (88, 15), (76, 16), (64, 12)], (40, 42, 48))
-        line([(84, 22), (96, 40)], (240, 190, 100), 1)
+
+    return im
+
+
+FIGURES = {
+    "myanmar": "30+",
+    "cairo": "31",
+    "saudi": "DOWNED",
+    "ukraine": "1,200+",
+    "israel": "UNITY",
+    "bangladesh": "2",
+    "swiss": "4",
+    "quake": "M5.0",
+    "flood": "2",
+    "nz": "1",
+    "china": "TARIFFS",
+    "qatar": "P1",
+}
+
+
+def card_art(kind, w, h):
+    """One pictogram and one key figure per card, legible at 300 px wide."""
+    im = Image.new("RGB", (w * S, h * S), (252, 250, 244))
+    q = Pen(im)
+    ink, pale = (58, 62, 74), (232, 228, 218)
+    # icon box: clear of the tally and the stamp, leaving the top band to them
+    ix, iy = w * 0.07, h * 0.28
+    iw, ih = w * 0.28, h * 0.70
+
+    def X(a):
+        return ix + a * iw / 100.0
+
+    def Y(b):
+        return iy + b * ih / 36.0
+
+    def rect(a, b, c, e, fill, outline=None, width=1):
+        q.rectangle([X(a), Y(b), X(c), Y(e)], fill=fill, outline=outline, width=width)
+
+    def poly(pts, fill, outline=None):
+        q.polygon([(X(p[0]), Y(p[1])) for p in pts], fill=fill, outline=outline)
+
+    def ell(a, b, c, e, fill, outline=None):
+        q.ellipse([X(a), Y(b), X(c), Y(e)], fill=fill, outline=outline)
+
+    def line(pts, fill, width=1):
+        q.line([(X(p[0]), Y(p[1])) for p in pts], fill=fill, width=width)
+
+    def burst(cx, cy, r, col):
+        pts = []
+        for k in range(16):
+            rr = r if k % 2 == 0 else r * 0.42
+            a = k * math.pi / 8
+            pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+        poly(pts, col)
+
+    def drone(cx, cy, rx=13, ry=8, col=ink):
+        rect(cx - 5, cy - 3, cx + 5, cy + 3, col)
+        for dx, dy in ((-rx, -ry), (rx, -ry), (-rx, ry), (rx, ry)):
+            line([(cx, cy), (cx + dx, cy + dy)], col, 1)
+            ell(cx + dx - 4, cy + dy - 2.4, cx + dx + 4, cy + dy + 2.4, pale, col)
+
+    if kind == "myanmar":
+        poly([(4, 20), (54, 8), (60, 11), (10, 26)], ink)
+        poly([(18, 17), (30, 0), (36, 2), (30, 19)], ink)
+        poly([(4, 20), (0, 8), (4, 6), (8, 19)], ink)
+        for bx in (26, 36, 46):
+            ell(bx, 29, bx + 3, 35, RED)
+        burst(62, 26, 8, (214, 138, 42))
+        burst(62, 26, 4.5, (246, 206, 96))
 
     elif kind == "cairo":
-        rect(0, 0, 100, 58, (64, 54, 62))
-        rect(0, 58, 100, 100, (74, 72, 70))
-        rect(0, 74, 100, 78, (230, 228, 220))
-        rect(0, 78, 100, 100, (58, 56, 56))
-        rect(8, 62, 46, 78, (232, 230, 222), INK)
-        rect(8, 62, 46, 66, (160, 156, 148))
-        rect(30, 52, 38, 64, (120, 118, 112))
-        poly([(40, 74), (46, 56), (50, 57), (47, 76)], (250, 170, 40))
-        poly([(44, 74), (48, 52), (52, 53), (50, 75)], (255, 220, 90))
-        for cx, cy, r in ((40, 40, 14), (50, 34, 10), (32, 44, 9)):
-            ell(cx - r, cy - r, cx + r, cy + r, (72, 68, 66))
-        rect(56, 64, 78, 78, (242, 240, 232), INK)
-        rect(56, 68, 78, 71, (200, 40, 40))
-        ell(60, 74, 65, 78, (40, 40, 44))
-        ell(70, 74, 75, 78, (40, 40, 44))
-        rect(84, 46, 86, 78, (90, 90, 96))
-        rect(82, 46, 88, 50, (220, 220, 214))
+        rect(6, 24, 52, 33, (74, 78, 86), INK)
+        rect(52, 26, 64, 33, (92, 96, 104), INK)
+        ell(10, 32, 18, 39, (34, 36, 42))
+        ell(46, 32, 54, 39, (34, 36, 42))
+        poly([(24, 24), (30, 6), (35, 8), (32, 24)], (238, 132, 38))
+        poly([(28, 24), (32, 12), (34, 13), (32, 24)], (252, 214, 112))
+        ell(12, 2, 28, 14, (128, 124, 120))
+        ell(30, 0, 48, 10, (146, 142, 138))
 
     elif kind == "saudi":
-        rect(0, 0, 100, 58, (24, 28, 44))
-        rect(0, 58, 100, 100, (46, 48, 58))
-        for bx, bw, bh in ((4, 10, 26), (16, 8, 36), (26, 12, 20), (40, 7, 30), (49, 11, 24), (62, 8, 34), (72, 12, 22), (86, 10, 30)):
-            rect(bx, 58 - bh, bx + bw, 58, (34, 38, 52))
-            for wy in range(58 - bh + 3, 56, 5):
-                rect(bx + 2, wy, bx + bw - 2, wy + 1, (210, 188, 110))
-        line([(18, 92), (58, 8)], (238, 206, 120), 2)
-        line([(18, 92), (58, 8)], (255, 240, 190), 1)
-        ell(54, 4, 64, 14, (255, 226, 130))
-        ell(54, 4, 64, 14, (255, 246, 210))
-        poly([(76, 88), (86, 88), (84, 80), (78, 80)], (70, 82, 60))
-        line([(78, 80), (74, 70)], (86, 96, 74), 2)
-        line([(84, 80), (88, 70)], (86, 96, 74), 2)
+        poly([(26, 2), (34, 2), (34, 26), (30, 32), (26, 26)], (152, 156, 168), INK)
+        poly([(26, 2), (34, 2), (30, 0)], RED)
+        line([(30, 32), (40, 37)], (176, 160, 148), 1)
+        line([(14, 8), (46, 26)], RED, 1.8)
+        line([(46, 8), (14, 26)], RED, 1.8)
+        burst(58, 20, 7, (230, 180, 60))
 
     elif kind == "ukraine":
-        rect(0, 0, 100, 60, (32, 34, 50))
-        rect(0, 60, 100, 100, (52, 50, 54))
-        rect(4, 44, 9, 92, (96, 94, 92))
-        rect(12, 36, 18, 92, (110, 106, 102))
-        rect(22, 50, 27, 92, (88, 86, 84))
-        rect(30, 40, 36, 92, (104, 100, 96))
-        rect(38, 56, 48, 92, (120, 116, 110))
-        ell(40, 26, 56, 46, (226, 120, 34))
-        poly([(46, 52), (50, 20), (54, 22), (51, 54)], (250, 170, 50))
-        ell(50, 4, 70, 26, (78, 74, 72))
-        ell(58, 0, 82, 20, (98, 92, 88))
-        ell(38, 6, 52, 22, (86, 82, 80))
-        poly([(60, 12), (74, 16), (84, 16), (84, 19), (72, 20), (60, 16)], (28, 30, 36))
-        rect(84, 20, 98, 24, (60, 62, 70))
-        rect(88, 16, 94, 20, (60, 62, 70))
+        drone(40, 17)
+        line([(74, 17), (90, 17)], RED, 1.6)
+        poly([(92, 17), (84, 12), (84, 22)], RED)
 
     elif kind == "israel":
-        rect(0, 0, 100, 100, (228, 232, 238))
-        rect(0, 74, 100, 100, (176, 178, 184))
-        for cx in (19, 81):
-            rect(cx - 11, 30, cx + 11, 66, (56, 60, 70))
-            ell(cx - 7, 9, cx + 7, 25, (56, 60, 70))
-            rect(cx - 9, 25, cx + 9, 46, (56, 60, 70))
-        rect(5, 55, 95, 65, (152, 114, 76), INK)
-        rect(9, 65, 91, 73, (118, 86, 56), INK)
-        rect(33, 47, 67, 56, (250, 246, 234), (120, 110, 92))
-        line([(39, 51), (61, 51)], (150, 152, 158), 1)
+        poly([(4, 2), (48, 2), (48, 22), (24, 22), (14, 32), (16, 22), (4, 22)], (74, 78, 88))
+        poly([(36, 12), (76, 12), (76, 30), (68, 30), (70, 38), (58, 30), (36, 30)],
+             (238, 234, 222), (74, 78, 88))
+        line([(42, 18), (68, 18)], (120, 124, 134), 1)
+        line([(42, 24), (62, 24)], (120, 124, 134), 1)
 
     elif kind == "bangladesh":
-        rect(0, 0, 100, 64, (218, 214, 198))
-        rect(0, 64, 100, 100, (86, 120, 128))
-        for i in range(4):
-            x = 4 + i * 24
-            poly([(x, 46), (x + 22, 46), (x + 22, 52), (x + 18, 52), (x + 18, 66), (x + 4, 66), (x + 4, 52), (x, 52)],
-                 (170, 172, 168), (90, 92, 90))
-            line([(x, 46), (x + 22, 52)], (120, 122, 120), 1)
-            line([(x, 52), (x + 22, 46)], (120, 122, 120), 1)
-        rect(0, 64, 100, 68, (140, 140, 136))
-        for cx in (10, 18, 26, 40, 52, 62, 74):
-            ell(cx, 74, cx + 5, 90, (46, 50, 60))
-        poly([(58, 66), (64, 62), (72, 64), (78, 60), (82, 64), (76, 68), (66, 70)], (210, 210, 206))
-        ell(66, 62, 76, 72, (120, 120, 118))
-        rect(84, 76, 98, 90, (36, 60, 120), INK)
-        ell(88, 84, 93, 89, (250, 250, 250))
+        rect(0, 18, 36, 23, (116, 120, 128))
+        rect(64, 18, 100, 23, (116, 120, 128))
+        rect(8, 23, 13, 36, (116, 120, 128))
+        rect(87, 23, 92, 36, (116, 120, 128))
+        line([(0, 18), (36, 18)], (86, 90, 98), 1)
+        line([(64, 18), (100, 18)], (86, 90, 98), 1)
+        burst(46, 12, 9, (214, 138, 42))
+        burst(58, 26, 6, (246, 206, 96))
 
     elif kind == "swiss":
-        rect(0, 0, 100, 46, (176, 208, 232))
-        poly([(0, 52), (20, 18), (34, 40), (48, 12), (66, 44), (80, 24), (100, 50), (100, 62), (0, 62)], (248, 248, 246))
-        poly([(0, 56), (18, 26), (30, 46), (44, 20), (60, 48), (78, 30), (100, 54), (100, 64), (0, 64)], (206, 210, 214))
-        rect(0, 62, 100, 100, (98, 142, 78))
-        for i in range(4):
-            bx = 38 + (i % 2) * 18
-            by = 62 + (i // 2) * 18
-            rect(bx, by, bx + 15, by + 17, (250, 250, 248), (70, 70, 76))
-            line([(bx + 3, by + 4), (bx + 12, by + 4)], (110, 110, 116), 1)
-            line([(bx + 3, by + 13), (bx + 9, by + 13)], (110, 110, 116), 1)
-            line([(bx + 5, by + 8), (bx + 9, by + 12)], (190, 40, 40), 1)
-            line([(bx + 9, by + 8), (bx + 5, by + 12)], (190, 40, 40), 1)
-        rect(12, 66, 30, 86, (34, 88, 170), INK)
-        rect(14, 68, 28, 72, (246, 243, 235))
-        ell(78, 12, 84, 18, (250, 210, 90))
-        for a, b in (((80, 8), (88, 2)), ((84, 14), (92, 12)), ((74, 16), (70, 8))):
-            line([a, b], (250, 220, 120), 1)
+        rect(24, 16, 62, 36, (40, 68, 124), INK)
+        rect(27, 20, 59, 22, (250, 250, 246))
+        poly([(34, 0), (52, 0), (49, 18), (37, 18)], (250, 250, 246), (120, 122, 130))
+        line([(39, 8), (47, 8)], (120, 122, 130), 1)
+        line([(39, 13), (45, 13)], (120, 122, 130), 1)
 
     elif kind == "quake":
-        rect(0, 0, 100, 60, (226, 206, 180))
-        rect(0, 60, 100, 100, (120, 112, 102))
-        for bx, bw, bh in ((4, 12, 40), (18, 9, 28), (30, 14, 50), (46, 8, 34), (56, 16, 44), (74, 10, 26), (86, 11, 38)):
-            rect(bx, 60 - bh, bx + bw, 60, (72, 72, 80))
-            for wy in range(60 - bh + 4, 58, 6):
-                rect(bx + 2, wy, bx + bw - 2, wy + 1, (220, 200, 130))
-        poly([(0, 84), (12, 80), (24, 86), (38, 78), (50, 88), (64, 80), (78, 87), (90, 79), (100, 86), (100, 100), (0, 100)], (60, 56, 52))
-        line([(0, 84), (12, 80), (24, 86), (38, 78), (50, 88), (64, 80), (78, 87), (90, 79), (100, 86)], (30, 28, 28), 1)
-        rect(4, 66, 34, 80, (250, 248, 240), (40, 40, 40))
-        line([(6, 76), (10, 70), (14, 78), (18, 66), (22, 78), (26, 72), (30, 76)], (200, 40, 40), 1)
-
-    elif kind == "boat":
-        rect(0, 0, 100, 50, (188, 210, 226))
-        rect(0, 50, 100, 100, (36, 78, 96))
-        for yy in (62, 74, 88):
-            line([(0, yy), (18, yy - 2), (36, yy), (54, yy - 2), (72, yy), (90, yy - 2), (100, yy)], (58, 104, 122), 1)
-        poly([(30, 70), (74, 70), (68, 84), (36, 84)], (54, 64, 78), INK)
-        rect(38, 64, 64, 70, (230, 226, 214))
-        for cx in (40, 47, 54, 61):
-            ell(cx, 58, cx + 4, 66, (52, 56, 66))
-        ell(84, 26, 92, 34, (60, 66, 78))
-        rect(80, 18, 96, 22, (70, 76, 88))
-        line([(86, 34), (86, 56)], (40, 40, 44), 1)
-        ell(84, 54, 88, 58, (220, 60, 50))
-        ell(80, 44, 98, 52, (202, 222, 236))
+        rect(4, 0, 76, 36, (250, 248, 240), (170, 166, 156))
+        line([(8, 18), (16, 18), (20, 4), (26, 32), (32, 0), (38, 34), (44, 10), (50, 22), (58, 14), (72, 18)],
+             RED, 1.4)
+        line([(8, 18), (72, 18)], (200, 196, 186), 1)
 
     elif kind == "flood":
-        rect(0, 0, 100, 54, (150, 168, 176))
-        poly([(0, 44), (18, 16), (34, 38), (50, 10), (68, 40), (84, 20), (100, 44), (100, 54), (0, 54)], (110, 116, 126))
-        rect(0, 54, 100, 100, (110, 92, 62))
-        for yy in (66, 80, 94):
-            line([(0, yy), (20, yy - 2), (40, yy), (60, yy - 2), (80, yy), (100, yy)], (78, 66, 48), 1)
-        rect(10, 46, 30, 66, (216, 208, 190), (90, 80, 66))
-        poly([(8, 46), (20, 34), (32, 46)], (150, 70, 46))
-        rect(40, 50, 56, 66, (206, 198, 180), (90, 80, 66))
-        poly([(38, 50), (48, 40), (58, 50)], (150, 70, 46))
-        poly([(62, 70), (88, 70), (84, 80), (66, 80)], (230, 110, 40), INK)
-        for cx in (68, 74, 80):
-            ell(cx, 60, cx + 4, 68, (52, 56, 66))
-        for xx in range(0, 100, 9):
-            line([(xx, 0), (xx - 4, 12)], (200, 214, 220), 1)
+        poly([(14, 16), (36, 0), (58, 16)], (150, 70, 46))
+        rect(20, 16, 52, 30, (214, 206, 190), INK)
+        rect(30, 20, 44, 28, (72, 100, 128))
+        rect(2, 27, 74, 36, (44, 96, 128))
+        for yy in (30, 34):
+            line([(2, yy), (24, yy - 2), (46, yy), (74, yy - 2)], (86, 140, 170), 1)
 
     elif kind == "nz":
-        rect(0, 0, 100, 58, (198, 220, 236))
-        rect(0, 58, 100, 100, (128, 150, 110))
-        poly([(12, 60), (30, 26), (48, 60)], (226, 224, 214), (120, 120, 120))
-        rect(22, 40, 38, 60, (236, 232, 220), INK)
-        rect(24, 44, 36, 48, (110, 86, 60))
-        for cx in (26, 30, 34):
-            rect(cx, 50, cx + 3, 58, (250, 246, 236), (170, 164, 150))
-        for i in range(9):
-            cx = 18 + i * 8
-            if i == 8:
-                rect(cx, 68, cx + 6, 88, None, (40, 42, 50), 2)
+        for i in range(7):
+            x = 10 + i * 8.5
+            if i == 6:
+                rect(x, 4, x + 5.4, 32, None, (170, 60, 60), 1)
             else:
-                rect(cx, 78, cx + 6, 88, (180, 50, 50))
-                rect(cx, 70, cx + 6, 77, (36, 70, 150))
-        rect(12, 90, 88, 94, (80, 80, 86))
+                rect(x, 4, x + 5.4, 32, (58, 88, 140))
+        line([(6, 34), (74, 34)], ink, 1)
 
     elif kind == "china":
-        rect(0, 0, 100, 58, (196, 214, 226))
-        rect(0, 58, 100, 100, (60, 78, 92))
-        rect(4, 50, 96, 62, (52, 58, 66), INK)
-        for i, c in enumerate([(180, 52, 48), (36, 80, 160), (200, 130, 40), (60, 120, 90), (180, 52, 48)]):
-            rect(6 + i * 18, 36, 20 + i * 18, 51, c, INK)
-        rect(62, 20, 63, 52, (90, 90, 96))
-        rect(63, 21, 78, 33, (200, 32, 44), INK)
-        ell(65, 23, 70, 28, (250, 210, 76))
-        poly([(84, 66), (90, 56), (96, 66)], (200, 50, 50))
-        poly([(82, 90), (88, 76), (94, 90)], (230, 190, 60))
+        for i, y in enumerate((6, 16, 26)):
+            rect(6 + i * 3, y, 62 - i * 3, y + 8, (188, 74, 62) if i != 1 else (62, 108, 168), INK)
+            for sx in range(12 + i * 3, 60 - i * 3, 7):
+                line([(sx, y + 1), (sx, y + 7)], (60, 60, 60), 0.6)
+        q.text((X(80), Y(18)), "%", font=F(COND_B, 13), fill=RED, anchor="mm")
 
     elif kind == "qatar":
-        rect(0, 0, 100, 50, (64, 52, 78))
-        rect(0, 50, 100, 100, (58, 54, 52))
-        rect(0, 50, 100, 56, (96, 88, 80))
-        for xx in (8, 34, 66, 92):
-            rect(xx, 10, xx + 2, 48, (130, 130, 136))
-            rect(xx - 3, 8, xx + 5, 11, (250, 240, 200))
-        poly([(10, 68), (34, 62), (52, 64), (56, 70), (34, 74), (12, 74)], (196, 40, 44), INK)
-        ell(26, 58, 38, 68, (30, 32, 38))
-        rect(48, 64, 58, 70, (196, 40, 44))
-        ell(14, 72, 22, 80, (28, 30, 34))
-        ell(44, 72, 52, 80, (28, 30, 34))
-        rect(58, 58, 72, 62, (230, 226, 214))
-        rect(74, 56, 76, 62, (200, 40, 40))
-        rect(78, 54, 86, 58, (240, 238, 230))
-        rect(80, 66, 96, 68, (240, 240, 236))
+        poly([(6, 24), (14, 14), (30, 11), (48, 11), (62, 20), (64, 28), (30, 28), (8, 28)], (188, 44, 44))
+        rect(10, 2, 22, 12, (40, 42, 50))
+        ell(14, 23, 26, 36, (34, 36, 42))
+        ell(46, 23, 58, 36, (34, 36, 42))
+        for yy in (13, 20, 27):
+            line([(0, yy), (8, yy)], (150, 150, 156), 1)
 
+    big, bs = FIGURES[kind], min(15.0, h * 0.42)
+    bf = F(COND_B, bs)
+    while q.textlength(big, font=bf) > w * 0.60 and bs > 8:
+        bs -= 0.5
+        bf = F(COND_B, bs)
+    # bottom right of the band: clear of the stamp above and the icon on the left
+    q.text((w * 0.98, h * 0.99), big, font=bf, fill=INK, anchor="rd")
     return im
 
 
@@ -533,8 +521,8 @@ DATE_TEXT = ("All 33 items were reported on Sunday 29 November 2026; the Taiwan 
 
 
 def main():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
+    img = Image.new("RGB", (W * S, H * S), PAPER)
+    d = Pen(img)
     trash = []
 
     counts = {r: 0 for r in REGION_ORDER}
@@ -551,13 +539,17 @@ def main():
         W - M, 4, F(COND_B, 9.4), INK, "ra")
 
     # ---- masthead ------------------------------------------------------
-    mf = F(SERIF_B, 56)
+    ms = 56.0
+    mf = F(SERIF_B, ms)
     while measure(d, MAST, mf)[0] > W - 2 * M - 12:
-        mf = F(SERIF_B, mf.size - 1)
+        ms -= 0.5
+        mf = F(SERIF_B, ms)
     put(d, MAST, W / 2, 16, mf, INK, "ma")
-    df = F(SERIF_I, 12.8)
-    while measure(d, DEK, df)[0] > W - 2 * M - 8 and df.size > 10:
-        df = F(SERIF_I, df.size - 0.5)
+    ds = 12.8
+    df = F(SERIF_I, ds)
+    while measure(d, DEK, df)[0] > W - 2 * M - 8 and ds > 10:
+        ds -= 0.5
+        df = F(SERIF_I, ds)
     put(d, DEK, W / 2, 74, df, SUB, "ma")
     d.rectangle([M, 91, W - M, 93], fill=INK)
     d.rectangle([M, 95, W - M, 96], fill=INK)
@@ -576,23 +568,26 @@ def main():
 
     # ---- region chips --------------------------------------------------
     y = 158
-    cf = F(COND_B, 9.8)
+    cs = 9.8
+    cf = F(COND_B, cs)
     chips = [(r + " %d" % counts[r], RCOL[r]) for r in REGION_ORDER]
-    while sum(measure(d, l, cf)[0] + 9 for l, _ in chips) + 5 * (len(chips) - 1) > W - 2 * M and cf.size > 8:
-        cf = F(COND_B, cf.size - 0.5)
+    while (sum(measure(d, l, cf)[0] + 9 for l, _ in chips) + 5 * (len(chips) - 1)
+           > W - 2 * M and cs > 8):
+        cs -= 0.5
+        cf = F(COND_B, cs)
     x = M
     for lab, col in chips:
         w, _ = chip(d, lab, x, y, cf, col, padx=4.5, pady=2)
         x += w + 5
 
     # ---- leads ---------------------------------------------------------
-    top, lh, gut = 178, 194, 8
+    top, gut = 178, 8
     lw = (W - 2 * M - 2 * gut) / 3
     for i, s in enumerate(LEADS):
         x = M + i * (lw + gut)
         col = RCOL[s["region"]]
         art = scene(s["scene"], int(lw), 60)
-        img.paste(art, (int(x), top))
+        img.paste(art, (int(round(x * S)), top * S))
         rule(d, [int(x), top, int(x + lw - 1), top + 59])
         tally(d, i + 1, x + 3, top + 3, F(COND_B, 9), col)
         sw = measure(d, s["stamp"], F(COND_B, 9))[0] + 9
@@ -613,33 +608,38 @@ def main():
         y = cy + r * (ch + gap)
         col = RCOL[s["region"]]
         d.rectangle([x, y, x + cw4 - 1, y + ch - 1], fill=(252, 250, 244), outline=(150, 146, 136))
-        art = scene(s["scene"], int(cw4) - 2, 30)
-        img.paste(art, (int(x) + 1, int(y) + 1))
+        art = card_art(s["scene"], int(cw4) - 2, 34)
+        img.paste(art, (int(round((x + 1) * S)), int(round((y + 1) * S))))
         tally(d, idx + 4, x + 3, y + 4, F(COND_B, 8.6), col)
         sw = measure(d, s["stamp"], F(COND_B, 8.6))[0] + 9
-        chip(d, s["stamp"], x + cw4 - 4 - sw, y + 4, F(COND_B, 8.6), (255, 255, 255), col)
+        chip(d, s["stamp"], x + cw4 - 4 - sw, y + 2, F(COND_B, 8.6), (255, 255, 255), col, pady=1.5)
         srf = F(ROB, 8.2)
         srw = measure(d, s["src"], srf)[0]
-        put(d, s["src"], x + cw4 - 4, y + 32, srf, (104, 108, 116), "ra")
-        put(d, s["region"] + " · " + s["field"], x + 4, y + 32, F(COND_R, 8.8), col,
+        put(d, s["src"], x + cw4 - 4, y + 37, srf, (104, 108, 116), "ra")
+        put(d, s["region"] + " · " + s["field"], x + 4, y + 37, F(COND_R, 8.8), col,
             maxw=cw4 - 12 - srw)
-        yy = block(d, s["head"], x + 4, y + 42, F(COND_B, 15), INK, cw4 - 8, 2, 15.7, trash)
-        block(d, s["body"], x + 4, yy + 1, F(ROB, 11), (54, 58, 66), cw4 - 8, 4, 12.0, trash)
+        yy = block(d, s["head"], x + 4, y + 46, F(COND_B, 15), INK, cw4 - 8, 2, 15.7, trash)
+        block(d, s["body"], x + 4, yy + 1, F(ROB, 11), (54, 58, 66), cw4 - 8, 4, 11.4, trash)
 
-    # ---- bottom: map, UTC strip, also list ------------------------------
-    by, bh = 772, 174
+    # ---- bottom: zoom map, world inset, UTC strip, also list -----------
+    by, bh = 772, 194
     mw = 300
     d.rectangle([M, by, W - M, by + bh], fill=(250, 248, 242), outline=INK)
     d.rectangle([M + mw, by, M + mw + 1, by + bh], fill=INK)
-    put(d, "WHERE IT HAPPENED · NUMBERS 1–15", M + 5, by + 3, F(COND_B, 9), INK)
-    mp = draw_map(mw - 12, 88, PINS)
-    img.paste(mp, (M + 6, by + 14))
-    put(d, "THE DAY IN UTC", M + 5, by + 104, F(COND_B, 9), INK)
-    ty = by + 116
+    put(d, "WHERE IT HAPPENED · NUMBERS 1–15", M + 5, by + 2, F(COND_B, 9), INK)
+    put(d, "WORLD INSET · 11–13", M + mw - 6, by + 3, F(COND_R, 6.6), (120, 122, 130), "ra")
+    far = (11, 12, 13)
+    mp = draw_map(288, 118, ZOOM, [p for p in PINS if p[2] not in far])
+    img.paste(mp, ((M + 6) * S, (by + 13) * S))
+    put(d, "EUROPE · AFRICA · ASIA", M + 12, by + 112, F(COND_R, 6.4), (126, 120, 108))
+    loc = draw_map(120, 58, WORLD, [p for p in PINS if p[2] in far], numsize=6.4, frame=ZOOM)
+    img.paste(loc, ((M + 174) * S, (by + 133) * S))
+    put(d, "THE DAY IN UTC", M + 5, by + 133, F(COND_B, 9), INK)
+    ty = by + 143
     for t, ev in TIMELINE:
-        put(d, t, M + 5, ty, F(COND_B, 9.2), RED)
-        block(d, ev, M + 44, ty, F(ROB, 9.2), (54, 58, 66), mw - 50, 1, 9.6, trash)
-        ty += 9.6
+        put(d, t, M + 5, ty, F(COND_B, 9), RED)
+        block(d, ev, M + 42, ty, F(ROB, 8.8), (54, 58, 66), 130, 1, 9.0, trash)
+        ty += 9.0
 
     ax = M + mw + 8
     aw = W - M - ax - 4
@@ -662,17 +662,18 @@ def main():
               cwid - 16, 2, 11.4, trash)
 
     # ---- date check ----------------------------------------------------
-    dy = 950
+    dy = 968
     d.rectangle([M, dy, W - M, 992], fill=(248, 244, 234), outline=INK)
-    lw_, _ = chip(d, "DATE CHECK", M + 1, dy + 1, F(COND_B, 10), RED, padx=7, pady=4)
-    block(d, DATE_TEXT, M + lw_ + 8, dy + 3, F(ROB, 9.6), (44, 48, 56),
-          W - 2 * M - lw_ - 14, 2, 10.8, trash)
+    lw_, _ = chip(d, "DATE CHECK", M + 1, dy + 1, F(COND_B, 9.4), RED, padx=6, pady=3)
+    block(d, DATE_TEXT, M + lw_ + 8, dy + 2, F(ROB, 9.4), (44, 48, 56),
+          W - 2 * M - lw_ - 14, 2, 10.4, trash)
 
     # ---- footer --------------------------------------------------------
     put(d, "THE WORLD IN ONE DAY · SUNDAY 29 NOVEMBER 2026 · %d STORIES, %d REGIONS · DRAWN AND SET AS ONE PAGE"
         % (total, len(REGION_ORDER)), M, 998, F(ROB, 8), (120, 122, 130))
     put(d, "WORLD NEWS / ONE DAY / ONE PAGE", W - M, 998, F(COND_B, 8), RED, "ra")
 
+    img = img.resize((W, H), Image.LANCZOS)
     out = os.path.join(os.environ.get("MAKEFUN_OUTPUT_DIR", "."), "entry.png")
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     img.save(out, "PNG", optimize=True, compress_level=9)
@@ -683,62 +684,70 @@ def main():
         print("DROPPED:", "; ".join(DROPPED))
 
 
-def draw_map(w, h, pins):
-    im = Image.new("RGB", (w, h), (246, 243, 234))
-    q = ImageDraw.Draw(im)
-    land = [
-        [(-168, 65), (-140, 70), (-100, 72), (-80, 68), (-60, 50), (-75, 25), (-95, 18), (-115, 30), (-125, 48), (-140, 60)],
-        [(-80, 10), (-60, 10), (-35, -5), (-40, -25), (-55, -35), (-70, -55), (-75, -40), (-80, -20)],
-        [(-10, 36), (0, 45), (10, 55), (25, 70), (40, 65), (40, 45), (30, 40), (15, 37)],
-        [(-17, 15), (0, 35), (30, 32), (40, 15), (50, 12), (42, -10), (35, -30), (20, -35), (10, -5), (-10, 5)],
-        [(30, 45), (60, 70), (100, 75), (140, 65), (160, 60), (150, 45), (140, 35), (120, 22), (105, 10), (95, 20), (80, 25), (60, 25), (45, 35)],
-        [(113, -22), (130, -12), (145, -15), (153, -28), (145, -38), (125, -34), (115, -30)],
-        [(95, 5), (120, 2), (130, -6), (115, -9), (100, -4)],
-        [(166, -35), (178, -38), (174, -47), (166, -45)],
-        [(-52, 60), (-20, 60), (-18, 76), (-40, 82), (-58, 76)],
-        [(-11, 50), (2, 51), (0, 58), (-6, 58)],
-        [(130, 31), (141, 35), (145, 42), (140, 45), (132, 34)],
-        [(43, -13), (50, -15), (49, -25), (44, -25)],
-        [(172, -34), (178, -38), (174, -42), (170, -38)],
-    ]
+ZOOM = (-22.0, 148.0, -10.0, 62.0)
+WORLD = (-190.0, 190.0, -62.0, 88.0)
 
-    pad = 10.0
+
+def draw_map(w, h, box, pins, numsize=7.4, frame=None):
+    """Project the committed coastlines into box; number each pin with a leader."""
+    im = Image.new("RGB", (w * S, h * S), (246, 243, 234))
+    q = Pen(im)
+    lon0, lon1, lat0, lat1 = box
+    sx, sy = w / (lon1 - lon0), h / (lat1 - lat0)
 
     def proj(lon, lat):
-        return (pad + (lon + 180.0) * (w - 2 * pad) / 360.0,
-                pad + (90.0 - lat) * (h - 2 * pad) / 180.0)
+        return ((lon - lon0) * sx, (lat1 - lat) * sy)
 
-    for pts in land:
-        q.polygon([proj(a, b) for a, b in pts], fill=(208, 203, 191), outline=(156, 151, 139))
+    for ring in coast.rings():
+        pts = [proj(a, b) for a, b in ring]
+        if max(p[0] for p in pts) < -2 or min(p[0] for p in pts) > w + 2:
+            continue
+        if max(p[1] for p in pts) < -2 or min(p[1] for p in pts) > h + 2:
+            continue
+        q.polygon(pts, fill=(205, 199, 185))
 
-    nf = F(COND_B, 7.4)
-    r = 5.0
-    need = 2 * r + 1.0
+    q.rectangle([0.5, 0.5, w - 1.5, h - 1.5], outline=(158, 152, 138), width=0.7)
+    if frame:
+        a, b = proj(frame[0], frame[3]), proj(frame[1], frame[2])
+        q.rectangle([a[0], a[1], b[0], b[1]], outline=RED, width=0.9)
+
+    bf = F(COND_B, numsize)
+    bh = numsize + 4.6
+    dots = [proj(lon, lat) for lon, lat, _ in pins]
     placed = []
-    angles = 16
-    for lon, lat, num in pins:
-        px, py = proj(lon, lat)
+    spots = []
+    for (lon, lat, num), (px, py) in zip(pins, dots):
+        q.ellipse([px - 1.0, py - 1.0, px + 1.0, py + 1.0], fill=(120, 30, 30))
+        s = str(num)
+        bw = q.textlength(s, font=bf) + 4.6
         spot = None
-        for rad in (0.0, 6.0, 12.0, 19.0, 27.0, 36.0, 46.0, 58.0):
-            for k in range(angles if rad else 1):
-                a = -math.pi / 2 + k * 2 * math.pi / angles
+        for rad in (8, 11, 15, 19, 24, 29, 35, 42, 50, 58):
+            for k in range(24):
+                a = -math.pi / 2 + k * 2 * math.pi / 24
                 cx, cy = px + rad * math.cos(a), py + rad * math.sin(a)
-                if not (r + 1 <= cx <= w - r - 1 and r + 1 <= cy <= h - r - 1):
+                x0, y0 = cx - bw / 2, cy - bh / 2
+                if x0 < 1 or y0 < 1 or x0 + bw > w - 1 or y0 + bh > h - 1:
                     continue
-                if all(math.hypot(cx - ox, cy - oy) >= need for ox, oy in placed):
-                    spot = (cx, cy)
-                    break
+                if any(x0 < o[2] + 1.2 and o[0] < x0 + bw + 1.2 and
+                       y0 < o[3] + 1.2 and o[1] < y0 + bh + 1.2 for o in placed):
+                    continue
+                if any(x0 - 1 <= dx <= x0 + bw + 1 and y0 - 1 <= dy <= y0 + bh + 1
+                       for dx, dy in dots):
+                    continue
+                spot = (x0, y0)
+                break
             if spot:
                 break
         if spot is None:
-            spot = (min(max(px, r + 1), w - r - 1), min(max(py, r + 1), h - r - 1))
-        cx, cy = spot
-        placed.append(spot)
-        q.ellipse([px - 1.6, py - 1.6, px + 1.6, py + 1.6], fill=(90, 24, 24))
-        if math.hypot(cx - px, cy - py) > 1.5:
-            q.line([(px, py), (cx, cy)], fill=(120, 30, 30))
-        q.ellipse([cx - r, cy - r, cx + r, cy + r], fill=RED, outline=(255, 255, 255))
-        q.text((cx, cy + 0.5), str(num), font=nf, fill=(255, 255, 255), anchor="mm")
+            spot = (min(max(px - bw / 2, 1), w - 1 - bw), min(max(py - bh / 2, 1), h - 1 - bh))
+        placed.append((spot[0], spot[1], spot[0] + bw, spot[1] + bh))
+        spots.append((px, py, s, bw, spot))
+    for px, py, s, bw, (x0, y0) in spots:
+        cx, cy = x0 + bw / 2, y0 + bh / 2
+        if math.hypot(cx - px, cy - py) > 3.0:
+            q.line([(px, py), (cx, cy)], fill=(150, 120, 110), width=0.7)
+        q.rectangle([x0, y0, x0 + bw, y0 + bh], fill=RED)
+        q.text((cx, cy + 0.3), s, font=bf, fill=(255, 255, 255), anchor="mm")
     return im
 
 
