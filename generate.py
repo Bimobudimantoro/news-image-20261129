@@ -373,10 +373,10 @@ UNITS = {
     "ukraine": "downed",
     "bangladesh": "dead",
     "swiss": "ballots",
-    "quake": "quake",
+    "quake": "tremor",
     "flood": "countries",
     "nz": "seat short",
-    "qatar": "pole",
+    "qatar": "grid",
 }
 
 
@@ -516,13 +516,13 @@ def card_art(kind, w, h):
             line([(0, yy), (8, yy)], (150, 150, 156), 1)
 
     unit = UNITS.get(kind)
-    big, bs = FIGURES[kind], min(14.0, h * 0.40)
+    big, bs = FIGURES[kind], min(13.0, h * 0.38)
     bf = F(COND_B, bs)
     while q.textlength(big, font=bf) > w * 0.55 and bs > 8:
         bs -= 0.5
         bf = F(COND_B, bs)
     # right of the band, under the stamp; a unit sits on the band floor
-    base = h * 0.70 if unit else h * 0.99
+    base = h * 0.688 if unit else h * 0.99
     q.text((w * 0.98, base), big, font=bf, fill=INK, anchor="rs")
     if unit:
         q.text((w * 0.98, h * 0.99), unit, font=F(COND_B, 9), fill=(88, 92, 100), anchor="rs")
