@@ -6,7 +6,7 @@
 
 A 1024×1024 illustrated broadsheet of Sunday 29 November 2026: 33 dated stories from nine regions — three leads, twelve numbered cards that match the numbered world map, eighteen more dated lines, a UTC strip and a date check. Spain and Taiwan get seat charts (350 Congress seats with the 176-seat line; 22 city and county posts) instead of scenery.
 
-The page is drawn once at 2048 px and downsampled to 1024, so 10 px type, word spaces and hairlines keep their edges. Each line is drawn as one string, so the rasteriser's own spaces survive. Each card carries one pictogram and one key figure, and the map traces Natural Earth 110m coastlines kept in `coast.py`. The type floor is 15 px bold for card headlines, 11 px for card copy, 10 px for the numbered list and the stat labels.
+The page is drawn once at 2048 px and downsampled to 1024, so 10 px type, word spaces and hairlines keep their edges. Each line is drawn as one string, so the rasteriser's own spaces survive. Each card carries one pictogram and one key figure with its unit, and the map traces Natural Earth 110m coastlines kept in `coast.py`. The type floor is 15 px bold for card headlines, 11 px for card copy, 10 px for the numbered list and the stat labels, 9 px for the card units.
 
 ## Run it
 

@@ -367,6 +367,19 @@ FIGURES = {
 }
 
 
+UNITS = {
+    "myanmar": "killed",
+    "cairo": "dead",
+    "ukraine": "downed",
+    "bangladesh": "dead",
+    "swiss": "ballots",
+    "quake": "quake",
+    "flood": "countries",
+    "nz": "seat short",
+    "qatar": "pole",
+}
+
+
 def card_art(kind, w, h):
     """One pictogram and one key figure per card, legible at 300 px wide."""
     im = Image.new("RGB", (w * S, h * S), (252, 250, 244))
@@ -502,13 +515,17 @@ def card_art(kind, w, h):
         for yy in (13, 20, 27):
             line([(0, yy), (8, yy)], (150, 150, 156), 1)
 
-    big, bs = FIGURES[kind], min(15.0, h * 0.42)
+    unit = UNITS.get(kind)
+    big, bs = FIGURES[kind], min(14.0, h * 0.40)
     bf = F(COND_B, bs)
-    while q.textlength(big, font=bf) > w * 0.60 and bs > 8:
+    while q.textlength(big, font=bf) > w * 0.55 and bs > 8:
         bs -= 0.5
         bf = F(COND_B, bs)
-    # bottom right of the band: clear of the stamp above and the icon on the left
-    q.text((w * 0.98, h * 0.99), big, font=bf, fill=INK, anchor="rd")
+    # right of the band, under the stamp; a unit sits on the band floor
+    base = h * 0.70 if unit else h * 0.99
+    q.text((w * 0.98, base), big, font=bf, fill=INK, anchor="rs")
+    if unit:
+        q.text((w * 0.98, h * 0.99), unit, font=F(COND_B, 9), fill=(88, 92, 100), anchor="rs")
     return im
 
 
@@ -594,7 +611,7 @@ def main():
         chip(d, s["stamp"], x + lw - 3 - sw, top + 3, F(COND_B, 9), (255, 255, 255), col)
         put(d, s["region"] + " · " + s["field"], x + 4, 243, F(COND_B, 9.4), col, maxw=lw - 8)
         yy = block(d, s["head"], x + 4, 256, F(COND_B, 16.4), INK, lw - 8, 2, 17.5, trash)
-        yy = block(d, s["body"], x + 4, yy + 1, F(ROB, 10.4), (40, 43, 50), lw - 8, 3, 11.8, trash)
+        yy = block(d, s["body"], x + 4, yy + 1, F(ROB, 11), (40, 43, 50), lw - 8, 3, 11.8, trash)
         put(d, "WHY IT MATTERS", x + 4, yy + 3, F(COND_B, 8.8), RED)
         block(d, s["why"], x + 4, yy + 13, F(ROB_I, 9.6), (62, 66, 76), lw - 8, 2, 10.8, trash)
         put(d, s["src"], x + 4, 364, F(ROB, 8.4), (120, 122, 130), maxw=lw - 8)
@@ -619,7 +636,7 @@ def main():
         put(d, s["region"] + " · " + s["field"], x + 4, y + 37, F(COND_R, 8.8), col,
             maxw=cw4 - 12 - srw)
         yy = block(d, s["head"], x + 4, y + 46, F(COND_B, 15), INK, cw4 - 8, 2, 15.7, trash)
-        block(d, s["body"], x + 4, yy + 1, F(ROB, 11), (54, 58, 66), cw4 - 8, 4, 11.4, trash)
+        block(d, s["body"], x + 4, yy, F(ROB, 11), (54, 58, 66), cw4 - 8, 4, 11.0, trash)
 
     # ---- bottom: zoom map, world inset, UTC strip, also list -----------
     by, bh = 772, 194
